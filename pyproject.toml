@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xarray-uk-solar"
+version = "1.0.0"
+description = "Xarray Dataset and DataArray accessor (.uk_solar) for UK postcode-area solar irradiance, PV yield, roof tilt/azimuth sensitivity grids, and DESNZ 2026 carbon savings."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+  { name = "Taro Schenker", email = "contact@solargridcheck.co.uk" },
+]
+keywords = [
+  "xarray",
+  "solar",
+  "photovoltaic",
+  "uk",
+  "renewable-energy",
+  "irradiance",
+  "geoscience",
+  "desnz",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Scientific/Engineering :: Atmospheric Science",
+  "Topic :: Scientific/Engineering :: GIS",
+]
+dependencies = [
+  "numpy>=1.24",
+  "xarray>=2024.1",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+]
+
+[project.urls]
+Homepage = "https://solargridcheck.co.uk/developers"
+Documentation = "https://solargridcheck.co.uk/developers"
+Repository = "https://github.com/TaroSchenker/xarray-uk-solar"
+"Main Site" = "https://solargridcheck.co.uk/"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

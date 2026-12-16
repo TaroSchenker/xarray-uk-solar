@@ -1,0 +1,33 @@
+NOTICE & DATA ATTRIBUTION
+=========================
+
+1. Software Licence
+-------------------
+The Python source code in `xarray-uk-solar` is licensed under the MIT License
+(see `LICENSE`).
+
+2. First-Party Benchmark Data
+-----------------------------
+The UK regional solar PV benchmark yields (12 UK regions, 790–985 kWh/kWp/yr),
+monthly climatological distribution weights, roof pitch/azimuth response curves,
+and representative postcode-area centroids are first-party reference tables
+published by SolarGridCheck (https://solargridcheck.co.uk/developers).
+
+These reference tables contain ZERO Ordnance Survey PAF address records and
+ZERO Distribution Network Operator (DNO) substation datasets.
+
+3. UK Open Government Licence v3.0 (Crown Copyright)
+----------------------------------------------------
+Contains public sector information licensed under the Open Government Licence v3.0
+(https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/):
+
+- UK grid electricity greenhouse gas conversion factor (`0.131 kg CO2e/kWh`):
+  Department for Energy Security and Net Zero (DESNZ), UK Government GHG
+  Conversion Factors for Company Reporting 2026 (published June 2026).
+
+4. Disclaimer
+-------------
+All outputs are indicative estimates only — not a formal quote, live grid
+capacity check, connection offer, valuation, or financial, tax, or legal advice.
+SolarGridCheck is an independent online preliminary screen and reference tool;
+it is not a solar developer, installer, land agent, or regulated adviser.
