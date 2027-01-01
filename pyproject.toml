@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xarray-uk-solar"
-version = "1.0.0"
+version = "1.1.0"
 description = "Xarray Dataset and DataArray accessor (.uk_solar) for UK postcode-area solar irradiance, PV yield, roof tilt/azimuth sensitivity grids, and DESNZ 2026 carbon savings."
 readme = "README.md"
 requires-python = ">=3.10"

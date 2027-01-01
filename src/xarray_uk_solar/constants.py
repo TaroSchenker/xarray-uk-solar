@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, Tuple
 
+from .tariffs import SEG_EXPORT_LABEL
+
 YIELD_SOURCE_LABEL: str = (
     "SolarGridCheck conservative UK regional benchmark yields "
     "(approx. 6-10% below PVGIS 5.3 city values)"
@@ -28,10 +30,9 @@ OGL_V3_ATTRIBUTION: str = (
 )
 
 DATA_AS_OF: Dict[str, str] = {
-    "importTariff": "Ofgem price cap Oct-Dec 2026: 26.32p/kWh, 0% VAT (valid to 31 Dec 2026)",
-    "segExport": "SEG export 12p/kWh typical: March 2026",
-    "commercialImport": "Commercial retail benchmark 25p/kWh",
-    "commercialExport": "Commercial export benchmark 5p/kWh",
+    "segExport": SEG_EXPORT_LABEL,
+    "commercialImport": "Commercial import 25p/kWh: SolarGridCheck's own assumption",
+    "commercialExport": "Commercial export 5p/kWh: SolarGridCheck's own assumption",
     "carbonFactor": "DESNZ GHG conversion factors 2026: 0.131 kg CO2e/kWh (published June 2026, UK OGL v3.0)",
     "regionalYields": "SolarGridCheck regional benchmark yields, compared with PVGIS 5.3 on 11 December 2026",
 }
@@ -40,8 +41,6 @@ DATA_AS_OF: Dict[str, str] = {
 CO2_KG_PER_KWH: float = 0.131
 
 # Domestic (< 15 kWp) & commercial (>= 15 kWp) tariff and self-consumption assumptions
-DOMESTIC_IMPORT_RATE_GBP: float = 0.2632
-DOMESTIC_EXPORT_RATE_GBP: float = 0.12
 DOMESTIC_SELF_USE_SHARE: float = 0.35
 DOMESTIC_COST_PER_KWP_LOW_GBP: float = 1250.0
 DOMESTIC_COST_PER_KWP_HIGH_GBP: float = 1650.0
@@ -53,7 +52,7 @@ COMMERCIAL_SELF_USE_SHARE: float = 0.75
 COMMERCIAL_COST_PER_KWP_LOW_GBP: float = 850.0
 COMMERCIAL_COST_PER_KWP_HIGH_GBP: float = 1100.0
 
-# Home battery throughput model (matches SolarGridCheck /api/mcp v1.0.1)
+# Home battery throughput model (matches SolarGridCheck /api/mcp)
 BATTERY_ROUND_TRIP_EFFICIENCY: float = 0.90
 BATTERY_EFFECTIVE_CYCLES_PER_YEAR: float = 330.0
 

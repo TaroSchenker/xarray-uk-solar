@@ -85,12 +85,13 @@ print(custom_grid.uk_solar.carbon_savings_kg(kwp=4.0, tilt_deg=35, azimuth_deg=1
 ## Methodology, `dataAsOf` & Licences
 
 - **Regional yields:** SolarGridCheck conservative UK regional benchmark yields (approx. 6–10% below PVGIS 5.3 city values), compared with PVGIS 5.3 on 11 December 2026.
-- **Import tariff:** Ofgem price cap Oct–Dec 2026 (`26.32p/kWh`, 0% VAT, valid to 31 December 2026); commercial retail benchmark `25p/kWh`.
-- **Export tariff:** Typical SEG export `12p/kWh` (March 2026); commercial export `5p/kWh`.
+- **Import tariff:** the Ofgem price cap for the date, Great Britain Direct Debit average, 0% VAT (Oct–Dec 2026 `26.32p/kWh`, Jan–Mar 2027 `32.69p/kWh`; from 1 April 2027 this version gives no domestic money figures until a release adds the next period). Pass `now=` to `financial_benefit_gbp` to price at another date. Commercial import `25p/kWh` is SolarGridCheck's own assumption.
+- **Export tariff:** Ofgem's average SEG payment (`13p/kWh`: 13.2p for solar up to 4 kW, April 2025 to March 2026, calculated from the SEG annual report and rounded down). Commercial export `5p/kWh` is SolarGridCheck's own assumption.
+- **Northern Ireland:** money variables are `NaN` where the `region`, `region_slug` or `postcode_area` coordinate says Northern Ireland, because the price cap and the SEG cover Great Britain. Yield and CO2e stay. Data without such a coordinate is taken to be in Great Britain.
 - **Carbon factor:** DESNZ UK Government GHG Conversion Factors 2026 (`0.131 kg CO2e/kWh`, published June 2026).
 - **Data scope:** Representative WGS84 area centroids and regional benchmarks only. Contains **zero** Ordnance Survey PAF address records and **zero** DNO substation datasets.
 - **Code licence:** MIT (`LICENSE`).
-- **Open Government attribution:** *Contains public sector information licensed under the Open Government Licence v3.0* (see `NOTICE`).
+- **Open Government attribution:** *Contains public sector information licensed under the Open Government Licence v3.0* (see `NOTICE`). Contains Ofgem information © Crown copyright, licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
 
 ## Disclaimer
 

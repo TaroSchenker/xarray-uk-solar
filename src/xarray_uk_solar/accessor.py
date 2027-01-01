@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+from datetime import datetime
 from typing import Iterable, Optional, Sequence
 
 import numpy as np
@@ -16,8 +18,6 @@ from .constants import (
     COMMERCIAL_SELF_USE_SHARE,
     COMMERCIAL_THRESHOLD_KWP,
     DATA_AS_OF,
-    DOMESTIC_EXPORT_RATE_GBP,
-    DOMESTIC_IMPORT_RATE_GBP,
     DOMESTIC_SELF_USE_SHARE,
     ESTIMATE_DISCLAIMER,
     OGL_V3_ATTRIBUTION,
@@ -28,6 +28,32 @@ from .physics import (
     pitch_factor,
     resolve_azimuth_deg,
 )
+from .tariffs import (
+    NI_FINANCIALS_UNAVAILABLE,
+    OGL_CREDIT,
+    SEG_AVERAGE_EXPORT_RATE,
+    TARIFF_PERIOD_UNAVAILABLE,
+    import_cap_at,
+    import_tariff_label,
+)
+
+
+def _is_ni_region(value: object) -> bool:
+    return re.sub(r"[\s_-]+", " ", str(value)).strip().lower() == "northern ireland"
+
+
+def _is_ni_postcode(value: object) -> bool:
+    return re.match(r"\s*BT(?![A-Z])", str(value), re.IGNORECASE) is not None
+
+
+def _northern_ireland_mask(annual: xr.DataArray) -> Optional[xr.DataArray]:
+    """True where any region or postcode coordinate says Northern Ireland; None without such a coordinate."""
+    mask: Optional[xr.DataArray] = None
+    for coord, test in (("region_slug", _is_ni_region), ("region", _is_ni_region), ("postcode_area", _is_ni_postcode)):
+        if coord in annual.coords:
+            found = xr.apply_ufunc(np.vectorize(test, otypes=[bool]), annual.coords[coord].compute())
+            mask = found if mask is None else mask | found
+    return mask
 
 
 def _validate_positive(name: str, value: float, allow_zero: bool = False) -> float:
@@ -68,31 +94,47 @@ def _financial_benefit_from_annual(
     kwp: float,
     battery_kwh: float = 0.0,
     co2_kg_per_kwh: float = CO2_KG_PER_KWH,
+    now: Optional[datetime] = None,
 ) -> xr.Dataset:
     kwp_val = _validate_positive("kwp", kwp)
     bat_val = _validate_positive("battery_kwh", battery_kwh, allow_zero=True)
     co2_val = _validate_positive("co2_kg_per_kwh", co2_kg_per_kwh, allow_zero=True)
 
-    is_commercial = kwp_val >= COMMERCIAL_THRESHOLD_KWP
-    import_rate = COMMERCIAL_IMPORT_RATE_GBP if is_commercial else DOMESTIC_IMPORT_RATE_GBP
-    export_rate = COMMERCIAL_EXPORT_RATE_GBP if is_commercial else DOMESTIC_EXPORT_RATE_GBP
+    is_commercial = round(kwp_val, 2) >= COMMERCIAL_THRESHOLD_KWP  # SolarGridCheck rounds to 0.01 kWp first
+    cap = import_cap_at(now)
+    if is_commercial:
+        import_rate, export_rate = COMMERCIAL_IMPORT_RATE_GBP, COMMERCIAL_EXPORT_RATE_GBP
+        import_label, export_label = DATA_AS_OF["commercialImport"], DATA_AS_OF["commercialExport"]
+    elif cap is not None:
+        import_rate, export_rate = cap.gbp_per_kwh, SEG_AVERAGE_EXPORT_RATE
+        import_label, export_label = import_tariff_label(cap), DATA_AS_OF["segExport"]
+    else:
+        import_rate = export_rate = float("nan")
+        import_label = export_label = TARIFF_PERIOD_UNAVAILABLE["message"]
     base_self_use = COMMERCIAL_SELF_USE_SHARE if is_commercial else DOMESTIC_SELF_USE_SHARE
 
-    if bat_val > 0.0 and not is_commercial:
-        # Matches SolarGridCheck /api/mcp v1.0.1 battery self-consumption uplift
-        usable_throughput = bat_val * BATTERY_ROUND_TRIP_EFFICIENCY * BATTERY_EFFECTIVE_CYCLES_PER_YEAR
+    if bat_val > 0.0:
+        # Matches SolarGridCheck /api/mcp: the battery charges from surplus and gives back 90% of it
+        charge_cap = bat_val * BATTERY_EFFECTIVE_CYCLES_PER_YEAR
         base_self_kwh = annual_kwh * base_self_use
-        surplus_kwh = xr.where(annual_kwh > base_self_kwh, annual_kwh - base_self_kwh, 0.0)
-        battery_shifted = xr.where(surplus_kwh < usable_throughput, surplus_kwh, usable_throughput)
-        self_consumed_kwh = base_self_kwh + battery_shifted
+        surplus_kwh = annual_kwh - base_self_kwh
+        charged_kwh = xr.where(surplus_kwh < charge_cap, surplus_kwh, charge_cap)
+        self_consumed_kwh = base_self_kwh + charged_kwh * BATTERY_ROUND_TRIP_EFFICIENCY
+        exported_kwh = surplus_kwh - charged_kwh
         self_share = xr.where(annual_kwh > 0.0, self_consumed_kwh / annual_kwh, base_self_use)
     else:
         self_share = xr.full_like(annual_kwh, base_self_use, dtype=np.float64)
         self_consumed_kwh = annual_kwh * self_share
+        exported_kwh = annual_kwh - self_consumed_kwh
 
-    exported_kwh = annual_kwh - self_consumed_kwh
     bill_savings = self_consumed_kwh * import_rate
     seg_export = exported_kwh * export_rate
+    unavailable = [] if is_commercial or cap is not None else [TARIFF_PERIOD_UNAVAILABLE["message"]]
+    ni_mask = _northern_ireland_mask(annual_kwh)
+    if ni_mask is not None and bool(ni_mask.any()):
+        bill_savings = bill_savings.where(~ni_mask)
+        seg_export = seg_export.where(~ni_mask)
+        unavailable.append(NI_FINANCIALS_UNAVAILABLE["message"])
     total_benefit = bill_savings + seg_export
     co2_saved = annual_kwh * co2_val
 
@@ -130,10 +172,11 @@ def _financial_benefit_from_annual(
             "segment": "commercial" if is_commercial else "domestic",
             "system_kwp": kwp_val,
             "battery_kwh": bat_val,
-            "data_as_of_import": DATA_AS_OF["commercialImport" if is_commercial else "importTariff"],
-            "data_as_of_export": DATA_AS_OF["commercialExport" if is_commercial else "segExport"],
+            "data_as_of_import": import_label,
+            "data_as_of_export": export_label,
+            "financials_unavailable": " ".join(unavailable),
             "data_as_of_carbon": DATA_AS_OF["carbonFactor"],
-            "ogl_attribution": OGL_V3_ATTRIBUTION,
+            "ogl_attribution": f"{OGL_V3_ATTRIBUTION} {OGL_CREDIT}",
             "disclaimer": ESTIMATE_DISCLAIMER,
         },
     )
@@ -389,8 +432,15 @@ class UkSolarDatasetAccessor:
         co2_kg_per_kwh: float = CO2_KG_PER_KWH,
         var: Optional[str] = None,
         month_dim: str = "month",
+        now: Optional[datetime] = None,
     ) -> xr.Dataset:
-        """Compute annual bill savings, SEG export income, total benefit (GBP), and CO2e saved."""
+        """Compute annual bill savings, SEG export income, total benefit (GBP), and CO2e saved.
+
+        Domestic savings use the Ofgem price cap for ``now`` (default: today). Money variables are NaN
+        where a region or postcode-area coordinate says Northern Ireland, and everywhere for domestic
+        systems on a date with no bundled cap rate; the ``financials_unavailable`` attribute says why.
+        Without such a coordinate the data is taken to be in Great Britain.
+        """
         annual = self.annual_yield_kwh(
             kwp=kwp,
             tilt_deg=tilt_deg,
@@ -405,6 +455,7 @@ class UkSolarDatasetAccessor:
             kwp=kwp,
             battery_kwh=battery_kwh,
             co2_kg_per_kwh=co2_kg_per_kwh,
+            now=now,
         )
 
     def tilt_azimuth_grid(

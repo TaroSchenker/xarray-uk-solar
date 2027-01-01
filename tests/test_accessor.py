@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import numpy as np
 import pytest
 import xarray as xr
@@ -16,6 +18,10 @@ from xarray_uk_solar import (
     pitch_factor,
     uk_solar_sample_dataset,
 )
+
+OCT = datetime(2026, 10, 15, tzinfo=timezone.utc)
+FEB = datetime(2027, 2, 1, tzinfo=timezone.utc)
+MAY = datetime(2027, 5, 1, tzinfo=timezone.utc)
 
 
 def test_sample_dataset_shape_and_completeness() -> None:
@@ -41,7 +47,7 @@ def test_sample_dataset_shape_and_completeness() -> None:
 
 
 def test_golden_parity_sw1a_4kwp_south_35() -> None:
-    """Matches SolarGridCheck live /api/mcp v1.0.1 golden check for SW1A 4kWp south 35°."""
+    """Matches SolarGridCheck /api/mcp for SW1A 4kWp south 35°."""
     ds = uk_solar_sample_dataset()
     sw = ds.uk_solar.select_postcode("SW1A 1AA")
     annual = sw.uk_solar.annual_yield_kwh(kwp=4.0, tilt_deg=35, azimuth_deg=180)
@@ -51,15 +57,15 @@ def test_golden_parity_sw1a_4kwp_south_35() -> None:
     assert CO2_KG_PER_KWH == pytest.approx(0.131)
     assert round(float(co2)) == 498
 
-    fin = sw.uk_solar.financial_benefit_gbp(kwp=4.0, tilt_deg=35, azimuth_deg=180, battery_kwh=0.0)
-    assert round(float(fin["bill_savings_gbp"])) == 350
-    assert round(float(fin["seg_export_gbp"])) == 296
-    assert round(float(fin["total_annual_benefit_gbp"])) == 646
+    fin = sw.uk_solar.financial_benefit_gbp(kwp=4.0, tilt_deg=35, azimuth_deg=180, battery_kwh=0.0, now=FEB)
+    assert round(float(fin["bill_savings_gbp"])) == 435
+    assert round(float(fin["seg_export_gbp"])) == 321
+    assert round(float(fin["total_annual_benefit_gbp"])) == 756
     assert round(float(fin["co2_saved_kg"])) == 498
 
 
 def test_golden_parity_ex1_6kwp_southwest_30_with_battery() -> None:
-    """Matches SolarGridCheck live /api/mcp v1.0.1 golden check for EX1 6kWp SW 30° + 10.37kWh."""
+    """Matches SolarGridCheck /api/mcp for EX1 6kWp SW 30° + 10.37kWh."""
     ds = uk_solar_sample_dataset(["EX"])
     ex = ds.uk_solar.select_postcode("EX1")
     annual = ex.uk_solar.annual_yield_kwh(kwp=6.0, tilt_deg=30, roof_orientation="southwest")
@@ -73,10 +79,63 @@ def test_golden_parity_ex1_6kwp_southwest_30_with_battery() -> None:
         tilt_deg=30,
         roof_orientation="southwest",
         battery_kwh=10.37,
+        now=FEB,
     )
     assert float(fin["self_consumption_share"]) > 0.85
-    assert float(fin["total_annual_benefit_gbp"]) > 1300.0
+    # Site formula: charge min(10.37 x 330, surplus), 90% comes back, the rest of the surplus is exported
+    kwh = 985.0 * 0.95 * 6.0
+    charged = min(10.37 * 330, kwh * 0.65)
+    expected = (kwh * 0.35 + charged * 0.9) * 0.3269 + (kwh * 0.65 - charged) * 0.13
+    assert float(fin["total_annual_benefit_gbp"]) == pytest.approx(expected)
     assert "Open Government Licence v3.0" in fin.attrs["ogl_attribution"]
+
+
+def test_money_by_date_and_northern_ireland() -> None:
+    ds = uk_solar_sample_dataset()
+    money = ("bill_savings_gbp", "seg_export_gbp", "total_annual_benefit_gbp")
+    fin = ds.uk_solar.financial_benefit_gbp(kwp=4.0, tilt_deg=35, azimuth_deg=180, now=OCT)
+    assert round(float(fin["total_annual_benefit_gbp"].sel(postcode_area="SW"))) == 671
+    assert "Northern Ireland" in fin.attrs["financials_unavailable"]
+    for kwp in (4.0, 50.0):
+        fin = ds.uk_solar.financial_benefit_gbp(kwp=kwp, tilt_deg=35, azimuth_deg=180, now=FEB)
+        for name in money:
+            assert list(fin["postcode_area"].values[np.isnan(fin[name].values)]) == ["BT"]
+        assert float(fin["annual_yield_kwh"].sel(postcode_area="BT")) == pytest.approx(830.0 * kwp)
+    belfast = ds.uk_solar.select_postcode("BT1").uk_solar.financial_benefit_gbp(tilt_deg=35, azimuth_deg=180, now=FEB)
+    assert np.isnan(float(belfast["total_annual_benefit_gbp"]))
+    later = ds.uk_solar.financial_benefit_gbp(kwp=4.0, tilt_deg=35, azimuth_deg=180, now=MAY)
+    assert bool(later["total_annual_benefit_gbp"].isnull().all())
+    assert "no Ofgem price cap rate" in later.attrs["financials_unavailable"]
+    london = ds.uk_solar.select_postcode("SW").uk_solar.financial_benefit_gbp(tilt_deg=35, azimuth_deg=180, now=FEB)
+    assert london.attrs["financials_unavailable"] == ""
+
+
+@pytest.mark.parametrize(
+    "coords",
+    [
+        {"region": "northern-ireland"},
+        {"region": "NORTHERN IRELAND"},
+        {"region_slug": "northern_ireland"},
+        {"postcode_area": "BT1"},
+        {"postcode_area": "bt"},
+        {"region": "Scotland", "postcode_area": "BT"},
+    ],
+)
+def test_northern_ireland_spellings_have_no_money(coords: dict) -> None:
+    sites = {k: ("site", [v, {"region": "Wales", "region_slug": "wales", "postcode_area": "B"}[k]]) for k, v in coords.items()}
+    ds = xr.Dataset({"annual_specific_yield_kwh_per_kwp": ("site", [830.0, 900.0])}, coords=sites)
+    fin = ds.uk_solar.financial_benefit_gbp(kwp=4.0, tilt_deg=35, azimuth_deg=180, now=FEB)
+    assert list(np.isnan(fin["total_annual_benefit_gbp"].values)) == [True, False]
+    assert "Northern Ireland" in fin.attrs["financials_unavailable"]
+
+
+def test_chunked_data_gives_the_same_money() -> None:
+    pytest.importorskip("dask")
+    ds = uk_solar_sample_dataset()
+    kwargs = {"kwp": 4.0, "tilt_deg": 35, "azimuth_deg": 180, "now": FEB}
+    plain = ds.uk_solar.financial_benefit_gbp(**kwargs)
+    chunked = ds.reset_index("postcode_area").chunk().uk_solar.financial_benefit_gbp(**kwargs).compute()
+    np.testing.assert_allclose(chunked["total_annual_benefit_gbp"].values, plain["total_annual_benefit_gbp"].values)
 
 
 def test_dataarray_accessor_direct() -> None:
@@ -151,4 +210,4 @@ def test_input_validation_and_edge_cases() -> None:
         uk_solar_sample_dataset().uk_solar.annual_yield_kwh(kwp=4.0, azimuth_deg=180, roof_orientation="south")
     with pytest.raises(KeyError):
         normalize_postcode_area("ZZ99")
-    assert xarray_uk_solar.__version__ == "1.0.0"
+    assert xarray_uk_solar.__version__ == "1.1.0"
